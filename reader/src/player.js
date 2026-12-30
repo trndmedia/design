@@ -1,4 +1,5 @@
 import { SAMPLE_RATE } from './speech.js';
+import { voice as voiceInfo } from './voices.js';
 
 const AHEAD = 7; // takes to prepare in advance
 const KEEP_BEHIND = 3;
@@ -23,9 +24,7 @@ export class Player {
     this.on = on;
     this.audio = new Audio();
     this.audio.preservesPitch = true;
-    this.worker = new Worker(new URL('./voice.worker.js', import.meta.url), { type: 'module' });
-    this.worker.onmessage = ({ data }) => this.#receive(data);
-    this.worker.onerror = (e) => this.#fail(e.message || 'The voice could not start.');
+    this.workers = {};
     this.audio.onended = () => this.#advance();
     this.clips = new Map();
     this.texts = []; // what to say for each word
@@ -122,6 +121,21 @@ export class Player {
     if (start + i !== this.word) this.on.word((this.word = start + i));
   }
 
+  // Each engine starts the first time one of its voices is used.
+  #worker(engine) {
+    if (this.workers[engine]) return this.workers[engine];
+    const w =
+      engine === 'phonon'
+        ? new Worker(new URL('./phonon.worker.js', import.meta.url), { type: 'module', name: document.baseURI })
+        : new Worker(new URL('./voice.worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data }) => this.#receive(data);
+    w.onerror = (e) => {
+      delete this.workers[engine];
+      this.#fail(e.message || 'The voice could not start.');
+    };
+    return (this.workers[engine] = w);
+  }
+
   // One request at a time, always the next one needed, so jumping around never waits on a stale queue.
   #pump() {
     for (const [i, clip] of this.clips) {
@@ -135,7 +149,7 @@ export class Player {
       if (this.clips.has(i)) continue;
       const { start, end, voice } = this.takes[i];
       this.job = { id: crypto.randomUUID(), take: i };
-      this.worker.postMessage({ id: this.job.id, voice, texts: this.texts.slice(start, end) });
+      this.#worker(voiceInfo(voice).engine).postMessage({ id: this.job.id, voice, texts: this.texts.slice(start, end) });
       return;
     }
   }

@@ -2,7 +2,7 @@ import { openPdf, readPdf, chapters } from './pdf.js';
 import { Player } from './player.js';
 import * as library from './library.js';
 import { spokenWords, findSpeech, castSpeech, looksLikeFiction, writeTakes } from './script.js';
-import { VOICES, castVoices } from './voices.js';
+import { VOICES, ENGINES, castVoices, label as voiceLabel, voice as voiceInfo } from './voices.js';
 
 const $ = (id) => document.getElementById(id);
 const RATES = Array.from({ length: 35 }, (_, i) => +(0.6 + i / 10).toFixed(1));
@@ -143,7 +143,7 @@ function perform(word) {
       const name = document.createElement('span');
       name.textContent = p.name;
       const sel = document.createElement('select');
-      sel.append(...voiceOptions());
+      sel.append(...voiceOptions(voiceInfo(narrator).engine));
       sel.value = cast[p.name];
       sel.onchange = () => {
         book.cast = { ...book.cast, [p.name]: sel.value };
@@ -156,7 +156,7 @@ function perform(word) {
     }),
   );
 }
-const voiceOptions = () => Object.entries(VOICES).map(([v, n]) => new Option(n, v));
+const voiceOptions = (engine) => VOICES.filter((v) => v.engine === engine).map((v) => new Option(voiceLabel(v), v.id));
 
 function closeBook() {
   $('settings').close();
@@ -327,9 +327,16 @@ const pref = (id, fallback, apply) => {
   apply(el.value);
   el.onchange = () => (localStorage.setItem(id, el.value), apply(el.value));
 };
-$('voice').append(...voiceOptions());
+$('voice').append(
+  ...Object.entries(ENGINES).map(([id, name]) => {
+    const group = document.createElement('optgroup');
+    group.label = `${name} voices`;
+    group.append(...voiceOptions(id));
+    return group;
+  }),
+);
 $('rate').append(...RATES.map((r) => new Option(`${r}×`, r)));
-pref('voice', 'af_heart', () => book && perform());
+pref('voice', 'Everly', () => book && perform());
 pref('rate', '1', (v) => player.setRate(+v));
 pref('mark', 'both', () => book && highlight(player.word));
 

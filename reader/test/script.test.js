@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toChunks } from '../src/text.js';
 import { spokenWords, findSpeech, castSpeech, looksLikeFiction, writeTakes } from '../src/script.js';
-import { castVoices } from '../src/voices.js';
+import { castVoices, voice } from '../src/voices.js';
 
 const W = (text) => text.trim().split(/\n+/).flatMap((p) => p.trim().split(/\s+/).map((t, i, a) => ({ text: t, rects: [], paraEnd: i === a.length - 1 })));
 const say = (text, skip = { citations: true, urls: true }) => spokenWords(W(text), skip).filter(Boolean).join(' ');
@@ -56,7 +56,15 @@ test('takes cover every word once and change voice with the speaker', () => {
   takes.slice(1).forEach((t, i) => assert.equal(t.start, takes[i].end));
   assert.equal(takes.at(-1).end, words.length);
   assert.deepEqual(takes.map((t) => t.who), ['Anna', null, 'Tom', null]);
-  assert.equal(takes[0].voice[1], 'f');
-  assert.equal(takes[2].voice[1], 'm');
+  assert.equal(voice(takes[0].voice).gender, 'f');
+  assert.equal(voice(takes[2].voice).gender, 'm');
   assert.notEqual(takes[2].voice, 'bm_george');
+});
+
+test('a cast stays with the narrator\'s engine', () => {
+  const people = Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, gender: 'm' }));
+  const cast = castVoices(people, 'Hugh', { P0: 'am_onyx', P1: 'Miles' });
+  assert.ok(Object.values(cast).every((id) => voice(id).engine === 'phonon'));
+  assert.equal(cast.P1, 'Miles');
+  assert.equal(new Set(Object.values(cast)).size, 12);
 });

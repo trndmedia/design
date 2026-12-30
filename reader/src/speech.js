@@ -5,7 +5,7 @@ export const SAMPLE_RATE = 24000;
 const SAMPLES_PER_FRAME = 600; // Kokoro reports each token's length in 25 ms frames
 const MAX_TOKENS = 500;
 
-const SAY = { 'mr.': 'mister', 'mrs.': 'missus', 'ms.': 'miz', 'dr.': 'doctor', 'prof.': 'professor', 'vs.': 'versus', 'etc.': 'et cetera', 'e.g.': 'for example', 'i.e.': 'that is', 'fig.': 'figure', '&': 'and' };
+export const SAY = { 'mr.': 'mister', 'mrs.': 'missus', 'ms.': 'miz', 'dr.': 'doctor', 'prof.': 'professor', 'vs.': 'versus', 'etc.': 'et cetera', 'e.g.': 'for example', 'i.e.': 'that is', 'fig.': 'figure', '&': 'and' };
 
 /** Split a printed word into opening marks, what to say, and closing marks. */
 export function speakable(text) {

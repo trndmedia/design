@@ -46,6 +46,14 @@ export function spokenWords(words, skip = {}) {
     }
     i = j;
   }
+  for (let i = 0; i + 1 < out.length; i++) {
+    // "$3 million" is "three million dollars"
+    const m = out[i].match(/^([("“]*)([$£€])([\d.,]*\d)$/);
+    const scale = m && out[i + 1].match(/^(thousand|million|billion|trillion)(.*)$/);
+    if (!scale) continue;
+    out[i] = m[1] + m[3];
+    out[i + 1] = `${scale[1]} ${{ $: 'dollars', '£': 'pounds', '€': 'euros' }[m[2]]}${scale[2]}`;
+  }
   return out.map((t, i) => {
     if (skip.urls && /^[<("]*(https?:\/\/|www\.|doi:|10\.\d{4,}\/)/i.test(t)) {
       const end = t.match(/[.,;:!?]$/)?.[0] ?? '';
