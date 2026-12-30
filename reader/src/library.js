@@ -20,7 +20,10 @@ async function tx(stores, mode, fn) {
 }
 
 export const list = async () => (await tx(['books'], 'readonly', (b) => b.getAll())).sort((a, b) => b.opened - a.opened);
+// Text read from scanned pages, so each scan is only read once
+export const scans = (id) => tx(['files'], 'readonly', (f) => f.get(`${id}:scans`));
+export const saveScans = (id, s) => tx(['files'], 'readwrite', (f) => f.put(s, `${id}:scans`));
 export const file = (id) => tx(['files'], 'readonly', (f) => f.get(id));
 export const save = (book) => tx(['books'], 'readwrite', (b) => b.put(book));
 export const add = (book, blob) => tx(['books', 'files'], 'readwrite', (b, f) => (b.put(book), f.put(blob, book.id)));
-export const remove = (id) => tx(['books', 'files'], 'readwrite', (b, f) => (b.delete(id), f.delete(id)));
+export const remove = (id) => tx(['books', 'files'], 'readwrite', (b, f) => (b.delete(id), f.delete(id), f.delete(`${id}:scans`)));

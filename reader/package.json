@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/copy-pdfjs.mjs",
+    "postinstall": "node scripts/copy-assets.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
@@ -16,6 +16,7 @@
   "dependencies": {
     "@huggingface/transformers": "^4.4.0",
     "pdfjs-dist": "^6.5.438",
-    "phonemizer": "^1.2.1"
+    "phonemizer": "^1.2.1",
+    "tesseract.js": "^7.0.0"
   }
 }

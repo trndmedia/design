@@ -1,9 +1,11 @@
 import { SAMPLE_RATE } from './speech.js';
 
-const AHEAD = 6; // sentences to prepare in advance
+const AHEAD = 7; // takes to prepare in advance
 const KEEP_BEHIND = 3;
 
-function wavUrl(samples) {
+function wavUrl(voiced, pause = 0) {
+  const samples = new Float32Array(voiced.length + Math.round(pause * SAMPLE_RATE));
+  samples.set(voiced);
   const buf = new ArrayBuffer(44 + samples.length * 2);
   const v = new DataView(buf);
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -15,7 +17,7 @@ function wavUrl(samples) {
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
 }
 
-/** Plays chunks in order, generating ahead. Events: word(index), state({playing, waiting}), progress, error, end. */
+/** Plays takes ({ start, end, voice, pause }) in order, generating ahead. Events: word(index), state({playing, waiting}), progress, error, end. */
 export class Player {
   constructor(on) {
     this.on = on;
@@ -26,15 +28,15 @@ export class Player {
     this.worker.onerror = (e) => this.#fail(e.message || 'The voice could not start.');
     this.audio.onended = () => this.#advance();
     this.clips = new Map();
-    this.words = [];
-    this.chunks = [];
+    this.texts = []; // what to say for each word
+    this.takes = [];
+    this.sentences = [];
     this.word = 0;
-    this.chunk = 0;
+    this.take = 0;
     this.playing = false;
     this.rate = 1;
-    this.voice = 'af_heart';
     this.job = null;
-    this.loaded = null; // chunk currently in the audio element
+    this.loaded = null; // take currently in the audio element
     const tick = () => {
       this.#track();
       requestAnimationFrame(tick);
@@ -42,19 +44,11 @@ export class Player {
     tick();
   }
 
-  open(words, chunks, word = 0) {
-    this.pause();
+  /** Load a book, or a new way of reading the same one. */
+  perform({ texts, takes, sentences }, word = this.word) {
     this.#clear();
-    this.words = words;
-    this.chunks = chunks;
-    this.seek(Math.min(word, Math.max(0, words.length - 1)));
-  }
-
-  setVoice(voice) {
-    if (voice === this.voice) return;
-    this.voice = voice;
-    this.#clear();
-    this.seek(this.word);
+    Object.assign(this, { texts, takes, sentences });
+    this.seek(Math.max(0, Math.min(word, texts.length - 1)));
   }
 
   setRate(rate) {
@@ -62,7 +56,7 @@ export class Player {
   }
 
   play() {
-    if (!this.chunks.length) return;
+    if (!this.takes.length) return;
     this.playing = true;
     this.#start();
   }
@@ -75,7 +69,7 @@ export class Player {
 
   seek(word) {
     this.word = word;
-    this.chunk = Math.max(0, this.chunks.findIndex((c) => word < c.end));
+    this.take = Math.max(0, this.takes.findIndex((c) => word < c.end));
     this.audio.pause();
     this.loaded = null;
     this.on.word(word);
@@ -83,19 +77,20 @@ export class Player {
   }
 
   skip(delta) {
+    const at = this.sentences.findIndex((s) => this.word < s.end);
     // "Back" restarts the sentence first if you're well into it.
-    if (delta < 0 && this.word > this.chunks[this.chunk].start + 3) delta += 1;
-    const c = this.chunks[Math.max(0, Math.min(this.chunks.length - 1, this.chunk + delta))];
-    if (c) this.seek(c.start);
+    if (delta < 0 && this.word > this.sentences[at].start + 3) delta += 1;
+    const s = this.sentences[Math.max(0, Math.min(this.sentences.length - 1, at + delta))];
+    if (s) this.seek(s.start);
   }
 
   #start() {
-    const clip = this.clips.get(this.chunk);
+    const clip = this.clips.get(this.take);
     if (clip) {
-      if (this.loaded !== this.chunk) {
+      if (this.loaded !== this.take) {
         this.audio.src = clip.url;
-        this.audio.currentTime = clip.starts[this.word - this.chunks[this.chunk].start] || 0;
-        this.loaded = this.chunk;
+        this.audio.currentTime = clip.starts[this.word - this.takes[this.take].start] || 0;
+        this.loaded = this.take;
       }
       this.audio.playbackRate = this.rate;
       this.audio.play().catch((e) => e.name === 'AbortError' || (this.pause(), this.on.error(e.message)));
@@ -106,12 +101,12 @@ export class Player {
 
   #advance() {
     if (!this.playing) return;
-    if (this.chunk + 1 >= this.chunks.length) {
+    if (this.take + 1 >= this.takes.length) {
       this.pause();
       return this.on.end?.();
     }
-    this.chunk++;
-    this.word = this.chunks[this.chunk].start;
+    this.take++;
+    this.word = this.takes[this.take].start;
     this.loaded = null;
     this.on.word(this.word);
     this.#start();
@@ -119,7 +114,7 @@ export class Player {
 
   #track() {
     if (this.loaded === null || this.audio.paused) return;
-    const { start } = this.chunks[this.loaded];
+    const { start } = this.takes[this.loaded];
     const { starts } = this.clips.get(this.loaded);
     const t = this.audio.currentTime + 0.03;
     let i = 0;
@@ -130,17 +125,17 @@ export class Player {
   // One request at a time, always the next one needed, so jumping around never waits on a stale queue.
   #pump() {
     for (const [i, clip] of this.clips) {
-      if (i < this.chunk - KEEP_BEHIND || i > this.chunk + AHEAD) {
+      if (i < this.take - KEEP_BEHIND || i > this.take + AHEAD) {
         URL.revokeObjectURL(clip.url);
         this.clips.delete(i);
       }
     }
     if (this.job || !this.playing) return;
-    for (let i = this.chunk; i <= Math.min(this.chunk + AHEAD, this.chunks.length - 1); i++) {
+    for (let i = this.take; i <= Math.min(this.take + AHEAD, this.takes.length - 1); i++) {
       if (this.clips.has(i)) continue;
-      const { start, end } = this.chunks[i];
-      this.job = { id: crypto.randomUUID(), chunk: i };
-      this.worker.postMessage({ id: this.job.id, voice: this.voice, texts: this.words.slice(start, end).map((w) => w.text) });
+      const { start, end, voice } = this.takes[i];
+      this.job = { id: crypto.randomUUID(), take: i };
+      this.worker.postMessage({ id: this.job.id, voice, texts: this.texts.slice(start, end) });
       return;
     }
   }
@@ -151,8 +146,8 @@ export class Player {
     this.job = null;
     if (!job || job.id !== msg.id || job.stale) return this.#pump();
     if (msg.type === 'error') return this.#fail(msg.message);
-    this.clips.set(job.chunk, { url: wavUrl(msg.audio), starts: msg.starts });
-    if (this.playing && job.chunk === this.chunk && this.loaded === null) this.#start();
+    this.clips.set(job.take, { url: wavUrl(msg.audio, this.takes[job.take].pause), starts: msg.starts });
+    if (this.playing && job.take === this.take && this.loaded === null) this.#start();
     else this.#pump();
   }
 
@@ -171,6 +166,6 @@ export class Player {
   }
 
   #state() {
-    this.on.state({ playing: this.playing, waiting: this.playing && !this.clips.has(this.chunk) });
+    this.on.state({ playing: this.playing, waiting: this.playing && !this.clips.has(this.take) });
   }
 }

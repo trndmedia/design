@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { toLines, dropFurniture, toWords, toChunks } from './text.js';
+import { readScan, stopScan } from './ocr.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const assets = new URL('pdfjs/', document.baseURI).href;
@@ -14,9 +15,11 @@ const measure = (s, piece) => {
   return ctx.measureText(s).width;
 };
 
-export async function readPdf(pdf, onProgress) {
+/** scans: { pageIndex: pieces } already read from scanned pages; new ones are added to it. */
+export async function readPdf(pdf, { onProgress, scans = {}, stopped = () => false } = {}) {
   const pages = [];
   let blank = 0;
+  let scanned = 0;
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     const view = page.getViewport({ scale: 1 });
@@ -30,14 +33,30 @@ export async function readPdf(pdf, onProgress) {
       const ascent = style?.ascent > 0 ? Math.min(style.ascent, 1) : 0.8;
       pieces.push({ str: it.str, x, y: y - h * ascent, w: it.width, h, eol: it.hasEOL, font: style?.fontFamily || 'sans-serif' });
     }
-    const lines = toLines(pieces);
+    let lines = toLines(pieces);
+    if (lines.reduce((n, l) => n + l.text.length, 0) < 25 && (await hasPicture(page))) {
+      if (!scans[n - 1]) {
+        onProgress?.(n, pdf.numPages, true);
+        scans[n - 1] = await readScan(page);
+        scanned++;
+      }
+      if (scans[n - 1].length) lines = toLines(structuredClone(scans[n - 1]));
+    }
+    if (stopped()) break;
     if (!lines.length) blank++;
     pages.push({ index: n - 1, width: view.width, height: view.height, lines });
     page.cleanup();
     onProgress?.(n, pdf.numPages);
   }
+  await stopScan();
   const words = toWords(dropFurniture(pages), measure);
-  return { pages, words, chunks: toChunks(words), blank };
+  return { pages, words, chunks: toChunks(words), blank, scanned };
+}
+
+async function hasPicture(page) {
+  const { fnArray } = await page.getOperatorList();
+  const { OPS } = pdfjs;
+  return fnArray.some((f) => f === OPS.paintImageXObject || f === OPS.paintInlineImageXObject || f === OPS.paintImageMaskXObject);
 }
 
 export async function chapters(pdf) {

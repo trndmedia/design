@@ -53,6 +53,14 @@ export function toWords(pages, measure = (s) => s.length) {
   const words = [];
   let prev = null; // previous line
   pages.forEach((page) => {
+    // Novels mark a paragraph by indenting it or ending a line early, not by leaving a gap.
+    const near = (a, b) => Math.abs(a.x - b.x) < a.size * 4;
+    const indented = (l) => page.lines.some((o) => near(l, o) && l.x - o.x > l.size * 0.8);
+    const short = (l) => {
+      const column = page.lines.filter((o) => near(l, o));
+      const right = Math.max(...column.map((o) => o.x + o.w));
+      return right - (l.x + l.w) > (right - l.x) * 0.25;
+    };
     page.lines.forEach((line) => {
       if (prev && words.length) {
         const w = words.at(-1);
@@ -60,7 +68,7 @@ export function toWords(pages, measure = (s) => s.length) {
         const gap = line.y - (prev.line.y + prev.line.h);
         const resized = Math.abs(line.size - prev.line.size) > prev.line.size * 0.15;
         // A jump upward on the same page is a new column, not a new paragraph.
-        if (resized || (samePage && gap > prev.line.size * 0.9)) w.paraEnd = true;
+        if (resized || (samePage && gap > prev.line.size * 0.9) || ((indented(line) || (samePage && short(prev.line))) && /[.!?…:]["'”’)\]]*\d{0,3}$/.test(w.text))) w.paraEnd = true;
       }
       let open = null; // word still being assembled across pieces
       let first = true;

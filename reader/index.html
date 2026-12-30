@@ -38,18 +38,43 @@
         <button id="next" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M5 5v14l11-7zM17 5h2v14h-2z"/></svg></button>
       </div>
       <div class="options">
-        <select id="mark" aria-label="Highlight">
-          <option value="both">Highlight both</option>
-          <option value="word">Words only</option>
-          <option value="sentence">Sentences only</option>
-        </select>
         <select id="voice" aria-label="Voice"></select>
         <select id="rate" aria-label="Speed"></select>
+        <button id="more">Settings</button>
       </div>
     </div>
     <p id="status" role="status"></p>
   </footer>
 </div>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <form method="dialog" class="top"><h2 id="settings-title">Settings</h2><button>Done</button></form>
+  <section>
+    <label>Reading style
+      <select id="style"><option value="auto">Decide for me</option><option value="nonfiction">Nonfiction, one voice</option><option value="fiction">Fiction, with character voices</option></select>
+    </label>
+    <p id="style-note" class="small"></p>
+    <details id="cast" hidden><summary>Character voices</summary><ul id="people"></ul></details>
+  </section>
+  <section>
+    <h3>Don't read out</h3>
+    <label class="check"><input type="checkbox" data-skip="citations" checked> Citations and footnote numbers</label>
+    <label class="check"><input type="checkbox" data-skip="urls" checked> Web addresses (says “the link”)</label>
+    <label class="check"><input type="checkbox" data-skip="brackets"> Anything in [brackets]</label>
+    <label class="check"><input type="checkbox" data-skip="parens"> Anything in (parentheses)</label>
+  </section>
+  <section>
+    <label>Highlight
+      <select id="mark"><option value="both">Words and sentences</option><option value="word">Words only</option><option value="sentence">Sentences only</option></select>
+    </label>
+    <label>Sleep timer
+      <select id="sleep"><option value="0">Off</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="ramp"> Speed up a little every 5 minutes</label>
+    <label class="check"><input type="checkbox" id="dark"> Dark mode</label>
+  </section>
+  <form id="goto"><label>Go to page <input id="page" type="number" min="1" inputmode="numeric" required></label><button>Go</button></form>
+</dialog>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

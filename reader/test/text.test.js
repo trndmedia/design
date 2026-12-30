@@ -29,6 +29,11 @@ test('headings and paragraphs break without punctuation', () => {
   assert.deepEqual(sentences([page(0, L('Big Title', 80, 50, 20), L('Body text here', 110), L('New paragraph', 150))]), ['Big Title', 'Body text here', 'New paragraph']);
 });
 
+test('an indented line starts a paragraph', () => {
+  const words = toWords([page(0, L('It was late.', 100, 62), L('Rain fell on the', 112), L('old town. Done.', 124), L('She slept.', 136, 62))]);
+  assert.deepEqual(words.filter((w) => w.paraEnd).map((w) => w.text), ['Done.']);
+});
+
 test('a second column is read after the first', () => {
   assert.deepEqual(sentences([page(0, L('Left one', 100), L('left two', 112), L('right one', 100, 320), L('right two.', 112, 320))]), ['Left one left two right one right two.']);
 });

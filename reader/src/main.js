@@ -1,10 +1,11 @@
 import { openPdf, readPdf, chapters } from './pdf.js';
 import { Player } from './player.js';
 import * as library from './library.js';
+import { spokenWords, findSpeech, castSpeech, looksLikeFiction, writeTakes } from './script.js';
+import { VOICES, castVoices } from './voices.js';
 
 const $ = (id) => document.getElementById(id);
-const VOICES = { af_heart: 'Heart (US)', af_bella: 'Bella (US)', af_nicole: 'Nicole (US, soft)', am_michael: 'Michael (US)', am_fenrir: 'Fenrir (US)', am_puck: 'Puck (US)', bf_emma: 'Emma (UK)', bm_george: 'George (UK)' };
-const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const RATES = Array.from({ length: 35 }, (_, i) => +(0.6 + i / 10).toFixed(1));
 
 let book, pdf, doc, wordsByPage, observer;
 let opening = 0;
@@ -79,15 +80,21 @@ async function openBook(b, file) {
   try {
     const blob = file || (await library.file(b.id));
     next = await openPdf(await blob.arrayBuffer());
-    const result = await readPdf(next, (n, all) => turn === opening && note(`Reading page ${n} of ${all}…`));
+    const scans = (!file && (await library.scans(b.id))) || {};
+    const result = await readPdf(next, {
+      scans,
+      stopped: () => turn !== opening,
+      onProgress: (n, all, scan) => turn === opening && note(scan ? `Page ${n} of ${all} is a picture. Reading the words off it…` : `Opening page ${n} of ${all}…`),
+    });
     if (turn !== opening) return next.loadingTask.destroy();
     if (!result.words.length) {
       next.loadingTask.destroy();
-      return note("This PDF is just pictures of pages, so there's no text to read. Scans aren't supported yet.");
+      return note("Couldn't find any words in this PDF.");
     }
     Object.assign(b, { total: result.words.length, opened: Date.now() });
     if (file) await library.add(b, file);
     else await library.save(b);
+    if (result.scanned) await library.saveScans(b.id, scans);
     doc = result;
   } catch (err) {
     next?.loadingTask.destroy();
@@ -105,7 +112,10 @@ async function openBook(b, file) {
   buildPages();
   $('seek').max = doc.words.length - 1;
   following = true;
-  player.open(doc.words, doc.chunks, b.word);
+  doc.speech = findSpeech(doc.words);
+  doc.people = castSpeech(doc.words, doc.speech);
+  doc.fiction = looksLikeFiction(doc.words, doc.speech);
+  perform(b.word);
   if (doc.blank) $('status').textContent = `${doc.blank} page${doc.blank > 1 ? 's have' : ' has'} no text and will be skipped.`;
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: b.title, artist: 'Earmark' });
   const list = (await chapters(pdf).catch(() => [])).filter((c) => firstWordFrom(c.page) >= 0);
@@ -113,7 +123,43 @@ async function openBook(b, file) {
   $('chapters').replaceChildren(new Option('Chapters', ''), ...list.map((c) => new Option('\u2003'.repeat(c.depth) + c.title, c.page)));
 }
 
+/** Work out who says what in which voice, and what to leave out, then hand it to the player. */
+function perform(word) {
+  const style = book.style ?? 'auto';
+  const acted = style === 'auto' ? doc.fiction : style === 'fiction';
+  const narrator = $('voice').value;
+  const cast = acted ? castVoices(doc.people, narrator, book.cast) : {};
+  const skip = Object.fromEntries([...document.querySelectorAll('[data-skip]')].map((el) => [el.dataset.skip, el.checked]));
+  const takes = writeTakes(doc.words, doc.chunks, acted ? doc.speech : [], (who) => cast[who] ?? narrator);
+  player.perform({ texts: spokenWords(doc.words, skip), takes, sentences: doc.chunks }, word);
+
+  $('style').value = style;
+  $('style-note').textContent = style !== 'auto' ? '' : doc.fiction ? 'This looks like fiction, so characters get their own voices.' : 'This looks like nonfiction, so one voice reads all of it.';
+  $('cast').hidden = !acted || !doc.people.length;
+  $('people').replaceChildren(
+    ...doc.people.slice(0, 40).map((p) => {
+      const li = document.createElement('li');
+      const label = document.createElement('label');
+      const name = document.createElement('span');
+      name.textContent = p.name;
+      const sel = document.createElement('select');
+      sel.append(...voiceOptions());
+      sel.value = cast[p.name];
+      sel.onchange = () => {
+        book.cast = { ...book.cast, [p.name]: sel.value };
+        library.save(book);
+        perform();
+      };
+      label.append(name, sel);
+      li.append(label);
+      return li;
+    }),
+  );
+}
+const voiceOptions = () => Object.entries(VOICES).map(([v, n]) => new Option(n, v));
+
 function closeBook() {
+  $('settings').close();
   player.pause();
   observer.disconnect();
   pdf.loadingTask.destroy();
@@ -269,7 +315,7 @@ $('pages').onclick = (e) => {
 };
 
 addEventListener('keydown', (e) => {
-  if (!book || e.target.closest('select, input, button') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!book || $('settings').open || e.target.closest('select, input, button') || e.metaKey || e.ctrlKey || e.altKey) return;
   const act = { ' ': toggle, ArrowLeft: $('prev').onclick, ArrowRight: $('next').onclick }[e.key];
   if (act) (e.preventDefault(), act());
 });
@@ -281,11 +327,54 @@ const pref = (id, fallback, apply) => {
   apply(el.value);
   el.onchange = () => (localStorage.setItem(id, el.value), apply(el.value));
 };
-$('voice').append(...Object.entries(VOICES).map(([v, n]) => new Option(n, v)));
+$('voice').append(...voiceOptions());
 $('rate').append(...RATES.map((r) => new Option(`${r}×`, r)));
-pref('voice', 'af_heart', (v) => player.setVoice(v));
+pref('voice', 'af_heart', () => book && perform());
 pref('rate', '1', (v) => player.setRate(+v));
 pref('mark', 'both', () => book && highlight(player.word));
+
+for (const el of document.querySelectorAll('[data-skip]')) {
+  const key = `skip-${el.dataset.skip}`;
+  el.checked = JSON.parse(localStorage.getItem(key) ?? String(el.defaultChecked));
+  el.onchange = () => (localStorage.setItem(key, el.checked), perform());
+}
+$('dark').checked = localStorage.getItem('dark') === 'true';
+$('dark').onchange = (e) => (localStorage.setItem('dark', e.target.checked), document.documentElement.classList.toggle('dark', e.target.checked));
+document.documentElement.classList.toggle('dark', $('dark').checked);
+
+$('more').onclick = () => $('settings').showModal();
+$('settings').onclick = (e) => {
+  if (e.target === $('settings')) $('settings').close(); // clicked outside it
+};
+$('style').onchange = (e) => {
+  book.style = e.target.value;
+  library.save(book);
+  perform();
+};
+$('goto').onsubmit = (e) => {
+  e.preventDefault();
+  $('settings').close();
+  jump(firstWordFrom(Math.max(1, Math.min(doc.pages.length, +$('page').value || 1)) - 1));
+};
+
+// Sleep timer and speed-up count listening time only.
+let sleepLeft = 0;
+let listened = 0;
+$('sleep').onchange = (e) => (sleepLeft = +e.target.value * 60);
+$('ramp').checked = localStorage.getItem('ramp') === 'true';
+$('ramp').onchange = (e) => (localStorage.setItem('ramp', e.target.checked), (listened = 0));
+setInterval(() => {
+  if (!player.playing || player.audio.paused) return;
+  if (sleepLeft && --sleepLeft === 0) {
+    player.pause();
+    $('sleep').value = 0;
+    $('status').textContent = 'Sleep timer: paused here.';
+  }
+  if ($('ramp').checked && ++listened % 300 === 0 && +$('rate').value < 3) {
+    $('rate').selectedIndex++;
+    $('rate').onchange();
+  }
+}, 1000);
 
 if ('mediaSession' in navigator) {
   const on = (a, f) => navigator.mediaSession.setActionHandler(a, () => book && f());
